@@ -1,0 +1,69 @@
+HELP.md
+
+# =========================
+# 🔹 BUILD FILES
+# =========================
+target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Maven Wrapper
+.mvn/wrapper/maven-wrapper.jar
+
+# Keep src target if needed
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# =========================
+# 🔹 APPLICATION SECRETS
+# =========================
+application.properties
+
+# =========================
+# 🔹 LOG FILES
+# =========================
+logs/
+*.log
+
+# =========================
+# 🔹 FILE UPLOADS (IMPORTANT)
+# =========================
+uploads/
+
+# =========================
+# 🔹 STS
+# =========================
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+# =========================
+# 🔹 IntelliJ IDEA
+# =========================
+.idea
+*.iws
+*.iml
+*.ipr
+
+# =========================
+# 🔹 NetBeans
+# =========================
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+# =========================
+# 🔹 VS Code
+# =========================
+.vscode/
