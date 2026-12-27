@@ -1,3 +1,4 @@
+import DemoCredentials from "../DemoCredentials";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -119,6 +120,9 @@ export default function AdminLogin() {
           <button style={S.btn} onClick={handleLogin} disabled={loading}>
             {loading ? "Signing in..." : "Sign in to Dashboard"}
           </button>
+          <DemoCredentials role="admin" onFill={(email, password) => {
+            setEmail(email); setPassword(password); setError("");
+          }} />
 
 
 

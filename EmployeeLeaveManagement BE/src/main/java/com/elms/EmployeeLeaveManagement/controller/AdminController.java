@@ -25,7 +25,8 @@ public class AdminController {
 
         return adminService.login(email, password)
                 .map(admin -> {
-                    SessionController.signIn(request, "admin", true);
+                    boolean demo = com.elms.EmployeeLeaveManagement.DemoAccounts.ADMIN.equalsIgnoreCase(admin.getEmail());
+                    SessionController.signIn(request, demo ? "demoAdmin" : "admin", true);
                     return ResponseEntity.ok((Object) admin);
                 })
                 .orElse(ResponseEntity.badRequest()

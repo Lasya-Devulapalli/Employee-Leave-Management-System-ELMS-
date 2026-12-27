@@ -24,7 +24,10 @@ public class AdminService {
             return Optional.of(admin);
         }
         return adminRepository.findByEmail(email)
-                .filter(admin -> admin.getPassword().equals(password));
+                .filter(admin -> password != null && (admin.getPassword().startsWith("$2")
+                    ? new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+                        .matches(password, admin.getPassword())
+                    : admin.getPassword().equals(password)));
     }
 
     public Admin getById(Long id) {

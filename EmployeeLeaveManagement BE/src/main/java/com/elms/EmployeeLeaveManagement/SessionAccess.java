@@ -19,6 +19,7 @@ public class SessionAccess implements WebMvcConfigurer, HandlerInterceptor {
     private final EmployeeRepository employees;
     private final LeaveRepository leaves;
     private final NotificationRepository notifications;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -27,7 +28,7 @@ public class SessionAccess implements WebMvcConfigurer, HandlerInterceptor {
 
     @Override
     @SuppressWarnings("unchecked")
-    public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) {
+    public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler) throws java.io.IOException {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         String route = req.getMethod() + " " + req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
@@ -35,12 +36,20 @@ public class SessionAccess implements WebMvcConfigurer, HandlerInterceptor {
                 || route.equals("POST /api/employees/register") || route.equals("POST /api/logout")) return true;
         HttpSession session = req.getSession(false);
         if (session != null && Boolean.TRUE.equals(session.getAttribute("admin"))) return true;
+        Map<String,String> vars = (Map<String,String>) req.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        if (session != null && Boolean.TRUE.equals(session.getAttribute("demoAdmin"))) {
+            return demoAccess(route, vars, res);
+        }
         Long id = session == null ? null : (Long) session.getAttribute("employee");
         if (id == null || !employees.findById(id).map(e -> e.getStatus() == Employee.Status.VERIFIED).orElse(false)) {
             res.setStatus(401);
             return false;
         }
-        Map<String,String> vars = (Map<String,String>) req.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        if (route.startsWith("PUT /api/employees/") && employees.findById(id)
+                .map(e -> DemoAccounts.EMPLOYEE.equalsIgnoreCase(e.getEmail())).orElse(false)) {
+            res.setStatus(403);
+            return false;
+        }
         boolean allowed = switch (route) {
             case "GET /api/departments", "GET /api/leave-types", "POST /api/files/upload" -> true;
             case "GET /api/employees/{id}", "PUT /api/employees/{id}",
@@ -59,5 +68,44 @@ public class SessionAccess implements WebMvcConfigurer, HandlerInterceptor {
         };
         if (!allowed) res.setStatus(403);
         return allowed;
+    }
+
+    // The shared admin can review only the public demo employee's requests.
+    private boolean demoAccess(String route, Map<String,String> vars, HttpServletResponse res)
+            throws java.io.IOException {
+        var employee = employees.findByEmail(DemoAccounts.EMPLOYEE);
+        if (employee.isEmpty()) {
+            res.setStatus(403);
+            return false;
+        }
+        Long id = employee.get().getId();
+        Object data;
+        switch (route) {
+            case "GET /api/employees" -> data = java.util.List.of(employee.get());
+            case "GET /api/leaves" -> data = leaves.findByEmployeeIdOrderByAppliedOnDesc(id);
+            case "GET /api/leaves/pending" -> data = leaves.findByEmployeeIdAndStatus(id,
+                    com.elms.EmployeeLeaveManagement.model.Leave.LeaveStatus.PENDING);
+            case "GET /api/notifications/admin", "GET /api/employees/pending" -> data = java.util.List.of();
+            case "GET /api/notifications/admin/unread" -> data = Map.of("unread", 0);
+            case "GET /api/departments", "GET /api/leave-types" -> { return true; }
+            case "PUT /api/leaves/{id}/approve", "PUT /api/leaves/{id}/reject", "GET /api/leaves/{id}" -> {
+                if (leaves.findById(Long.valueOf(vars.get("id")))
+                        .map(l -> id.equals(l.getEmployee().getId())).orElse(false)) return true;
+                res.setStatus(403);
+                return false;
+            }
+            case "GET /api/files/{fileName:.+}" -> {
+                if (leaves.existsByEmployeeIdAndFileName(id, vars.get("fileName"))) return true;
+                res.setStatus(403);
+                return false;
+            }
+            default -> {
+                res.setStatus(403);
+                return false;
+            }
+        }
+        res.setContentType("application/json");
+        json.writeValue(res.getOutputStream(), data);
+        return false;
     }
 }

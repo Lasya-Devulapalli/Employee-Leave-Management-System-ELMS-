@@ -1,3 +1,4 @@
+import DemoCredentials from "../DemoCredentials";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -199,6 +200,9 @@ export default function EmployeeLogin() {
               </div>
 
               <button style={S.btn} onClick={handleLogin}>Sign in to Dashboard</button>
+              <DemoCredentials role="employee" onFill={(email, password) => {
+                setLEmail(email); setLPass(password); setLoginErr(false); setPending(false);
+              }} />
 
             </>
           )}
