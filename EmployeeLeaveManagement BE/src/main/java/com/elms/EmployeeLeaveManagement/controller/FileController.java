@@ -21,9 +21,10 @@ public class FileController {
 
     // POST /api/files/upload
     @PostMapping("/upload")
-    public ResponseEntity<?> uploadFile(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<?> uploadFile(@RequestParam("file") MultipartFile file, jakarta.servlet.http.HttpSession session) {
         try {
             String fileName = fileStorageService.storeFile(file);
+            session.setAttribute("upload:" + fileName, true);
             return ResponseEntity.ok(Map.of(
                     "fileName",     fileName,
                     "originalName", file.getOriginalFilename(),
@@ -39,7 +40,8 @@ public class FileController {
     public ResponseEntity<byte[]> downloadFile(@PathVariable String fileName) {
         try {
             // Decode URL-encoded filename (handles %20 spaces etc.)
-            String decodedFileName = URLDecoder.decode(fileName, StandardCharsets.UTF_8);
+            if (!fileName.matches("[A-Za-z0-9_.-]+") || fileName.startsWith(".")) return ResponseEntity.badRequest().build();
+            String decodedFileName = fileName;
             byte[] data = fileStorageService.loadFile(decodedFileName);
 
             // Detect content type from extension

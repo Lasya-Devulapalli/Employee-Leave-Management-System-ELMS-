@@ -17,6 +17,8 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(loadUser);
 
   const login = (userData) => {
+    localStorage.removeItem("admin");
+    localStorage.removeItem("employee");
     setUser(userData);
     // Persist to localStorage based on role
     if (userData.role === "admin") {
@@ -27,6 +29,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    fetch("/api/logout", { method: "POST", keepalive: true }).catch(() => {});
     setUser(null);
     localStorage.removeItem("admin");
     localStorage.removeItem("employee");

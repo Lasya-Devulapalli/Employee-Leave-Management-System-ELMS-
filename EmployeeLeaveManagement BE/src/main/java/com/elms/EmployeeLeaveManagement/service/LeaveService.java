@@ -27,6 +27,8 @@ public class LeaveService {
         if (employee.getStatus() != Employee.Status.VERIFIED) {
             throw new RuntimeException("Employee not verified yet");
         }
+        leave.setId(null);
+        leave.setAdminComment(null);
         leave.setEmployee(employee);
         leave.setStatus(Leave.LeaveStatus.PENDING);
         Leave saved = leaveRepository.save(leave);

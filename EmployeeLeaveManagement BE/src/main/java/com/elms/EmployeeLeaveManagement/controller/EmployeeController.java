@@ -29,9 +29,12 @@ public class EmployeeController {
 
     // POST /api/employees/login
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest request) {
         return employeeService.login(body.get("email"), body.get("password"))
-                .map(emp -> ResponseEntity.ok((Object) emp))
+                .map(emp -> {
+                    SessionController.signIn(request, "employee", emp.getId());
+                    return ResponseEntity.ok((Object) emp);
+                })
                 .orElse(ResponseEntity.badRequest().body(Map.of("error", "Invalid credentials or account not verified")));
     }
 

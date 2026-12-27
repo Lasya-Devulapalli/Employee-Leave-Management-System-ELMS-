@@ -18,4 +18,5 @@ WORKDIR /app
 COPY --from=api /api/target/*.jar /app/elms.jar
 ENV SPRING_PROFILES_ACTIVE=prod FILE_UPLOAD_DIR=/data/uploads SPRING_JPA_SHOW_SQL=false
 EXPOSE 8080
+ENV SERVER_SERVLET_SESSION_COOKIE_SECURE=true SERVER_SERVLET_SESSION_COOKIE_SAME_SITE=strict
 ENTRYPOINT ["java","-jar","/app/elms.jar"]

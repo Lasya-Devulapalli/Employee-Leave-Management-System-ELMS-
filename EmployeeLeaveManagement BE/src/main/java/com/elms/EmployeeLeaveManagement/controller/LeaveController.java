@@ -20,9 +20,15 @@ public class LeaveController {
     @PostMapping("/apply/{employeeId}")
     public ResponseEntity<?> applyLeave(
             @PathVariable Long employeeId,
-            @RequestBody Leave leave) {
+            @RequestBody Leave leave, jakarta.servlet.http.HttpSession session) {
         try {
+            String name = leave.getFileName();
+            if (session.getAttribute("employee") != null && name != null && !name.isBlank()
+                    && session.getAttribute("upload:" + name) == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Please upload your attachment again"));
+            }
             Leave saved = leaveService.applyLeave(employeeId, leave);
+            session.removeAttribute("upload:" + name);
             return ResponseEntity.ok(saved);
         } catch (RuntimeException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

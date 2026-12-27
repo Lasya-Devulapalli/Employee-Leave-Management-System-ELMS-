@@ -19,12 +19,15 @@ public class AdminController {
 
     // POST /api/admin/login
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest request) {
         String email    = body.get("email");
         String password = body.get("password");
 
         return adminService.login(email, password)
-                .map(admin -> ResponseEntity.ok((Object) admin))
+                .map(admin -> {
+                    SessionController.signIn(request, "admin", true);
+                    return ResponseEntity.ok((Object) admin);
+                })
                 .orElse(ResponseEntity.badRequest()
                         .body(Map.of("error", "Invalid email or password")));
     }

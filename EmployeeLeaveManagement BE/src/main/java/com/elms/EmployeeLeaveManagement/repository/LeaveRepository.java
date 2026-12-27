@@ -7,6 +7,7 @@ import java.util.List;
 
 @Repository
 public interface LeaveRepository extends JpaRepository<Leave, Long> {
+    boolean existsByEmployeeIdAndFileName(Long employeeId, String fileName);
 
     // Newest first — used for employee leave history & status
     List<Leave> findByEmployeeIdOrderByAppliedOnDesc(Long employeeId);
