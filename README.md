@@ -106,6 +106,7 @@ The live demo runs on Railway. The root Dockerfile serves the frontend and API f
 
 Keep secrets outside Git. The Docker image enables the `prod` profile, which creates the shared demo accounts. Disable demo account creation and remove existing demo accounts before using the application with real personnel data.
 
-## Author
+## Authors
 
 Sahika Kandukuri
+Lasya Devulapalli
