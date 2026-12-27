@@ -1,0 +1,9 @@
+.git
+database
+**/node_modules
+**/build
+**/target
+**/uploads
+**/.env*
+**/application*.properties
+**/*.pdf
