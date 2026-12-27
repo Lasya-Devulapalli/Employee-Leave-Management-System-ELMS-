@@ -1,8 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { API_BASE_URL } from "../../api/config";
-
-const REFRESH_INTERVAL = 60;
 
 const statusBadge = (s) => ({
   fontSize: 10, fontWeight: 600, padding: "3px 10px", borderRadius: 20, display: "inline-block",
@@ -10,27 +9,6 @@ const statusBadge = (s) => ({
     : s === "PENDING"  ? { background: "#fef9c3", color: "#854d0e" }
     : { background: "#fee2e2", color: "#dc2626" }),
 });
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
-  );
-}
 
 function DetailModal({ leave, onClose }) {
   if (!leave) return null;
@@ -89,9 +67,6 @@ export default function LeaveHistory() {
 
   const [history,    setHistory   ] = useState([]);
   const [loading,    setLoading   ] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [countdown,  setCountdown ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,setLastUpdated] = useState(null);
   const [error,      setError     ] = useState("");
   const [search,     setSearch    ] = useState("");
   const [typeF,      setTypeF     ] = useState("");
@@ -102,46 +77,23 @@ export default function LeaveHistory() {
   const employee   = JSON.parse(localStorage.getItem("employee") || "{}");
   const employeeId = employee.id;
 
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
-
   const fetchLeaves = useCallback(async (silent = false) => {
     if (!employeeId) { setError("Not logged in. Please login again."); setLoading(false); return; }
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     setError("");
     try {
       const res = await fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`);
       if (!res.ok) throw new Error("Failed");
       const data = await res.json();
       setHistory(data);
-      setLastUpdated(new Date());
     } catch(err) {
       if (!silent) setError("Could not load leave history. Make sure the backend is running.");
     } finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, [employeeId]);
 
-  useEffect(() => { fetchLeaves(false); }, [fetchLeaves]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchLeaves]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchLeaves(false);
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchLeaves, fetchLeaves);
 
   const norm = (s) => (s || "").toUpperCase();
   const approved  = history.filter(l => norm(l.status) === "APPROVED").length;
@@ -160,8 +112,6 @@ export default function LeaveHistory() {
            (!yearF   || lDate.startsWith(yearF));
   });
 
-  const progress = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
-
   const S = {
     page: { background: "#f5f6fa", minHeight: "100vh", padding: 24, fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" },
     card: { background: "#fff", border: "1px solid #e5e7eb", borderRadius: 14, boxShadow: "0 1px 3px rgba(0,0,0,.04)" },
@@ -179,8 +129,6 @@ export default function LeaveHistory() {
           <p style={{ fontSize: 12, color: "#9ca3af", marginTop: 3 }}>Complete record of all your leave requests</p>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
           <button onClick={() => navigate("/employee/apply-leave")}
             style={{ padding: "9px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}>
             <svg style={{ width: 14, height: 14, stroke: "#fff", fill: "none", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" }} viewBox="0 0 24 24">
@@ -191,11 +139,6 @@ export default function LeaveHistory() {
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:20, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
-      </div>
-
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 20 }}>
         {[
           { label:"Total Requests", value:history.length, bg:"#f3f4f6", color:"#374151" },
@@ -203,7 +146,7 @@ export default function LeaveHistory() {
           { label:"Rejected",       value:rejected,        bg:"#fee2e2", color:"#dc2626" },
           { label:"Days Taken",     value:totalDays,       bg:"#eff6ff", color:"#2563eb" },
         ].map(s => (
-          <div key={s.label} style={{ ...S.card, padding:"14px 16px", display:"flex", alignItems:"center", gap:12, opacity:refreshing?0.7:1, transition:"opacity .3s" }}>
+          <div key={s.label} style={{ ...S.card, padding:"14px 16px", display:"flex", alignItems:"center", gap:12, transition:"opacity .3s" }}>
             <div style={{ width:38, height:38, borderRadius:10, background:s.bg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
               <span style={{ fontSize:17, fontWeight:700, color:s.color }}>{s.value}</span>
             </div>
@@ -261,7 +204,7 @@ export default function LeaveHistory() {
                 const lType     = l.leaveType || l.type || "—";
                 const status    = (l.status || "PENDING").toUpperCase();
                 return (
-                  <tr key={l.id} style={{ opacity:refreshing?0.6:1, transition:"opacity .3s" }}
+                  <tr key={l.id} style={{ transition:"opacity .3s" }}
                     onMouseEnter={e => e.currentTarget.style.background = "#fafbff"}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                     <td style={{ ...S.td, color:"#9ca3af", fontSize:11 }}>{String(i+1).padStart(2,"0")}</td>

@@ -1,3 +1,4 @@
+import useLiveData from "../useLiveData";
 import { useState, useEffect, useRef } from "react";
 import { Outlet, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -63,7 +64,7 @@ export default function AdminLayout() {
   const unread = notifications.filter(n => !n.read).length;
 
   const fetchNotifications = () => {
-    getAdminNotifications()
+    return getAdminNotifications()
       .then(res => {
         setNotifications(res.data);
         const newUnread = res.data.filter(n => !n.read).length;
@@ -77,12 +78,7 @@ export default function AdminLayout() {
       .catch(err => console.error("Notifications error:", err));
   };
 
-  useEffect(() => {
-    fetchNotifications();
-    // ✅ 20s interval as originally planned
-    const interval = setInterval(fetchNotifications, 20000);
-    return () => clearInterval(interval);
-  }, []);
+  useLiveData(fetchNotifications);
 
   useEffect(() => {
     const handleClick = (e) => {

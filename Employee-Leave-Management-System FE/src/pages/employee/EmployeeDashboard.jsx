@@ -1,9 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE_URL } from "../../api/config";
-
-const REFRESH_INTERVAL = 60; // seconds
 
 const LEAVE_TOTALS  = { CL: 10, SL: 10, EL: 15, STL: 30 };
 const LEAVE_DISPLAY = [
@@ -32,56 +31,24 @@ export default function EmployeeDashboard() {
 
   const [leaves,     setLeaves    ] = useState([]);
   const [loading,    setLoading   ] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [countdown,  setCountdown ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,setLastUpdated] = useState(null);
-
-  const countdownRef = useRef(null);
-  const autoRef      = useRef(null);
 
   const fetchLeaves = useCallback(async (silent = false) => {
     if (!employeeId) { setLoading(false); return; }
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
 
     try {
       const r = await fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`);
-      const data = r.ok ? await r.json() : [];
+      if (!r.ok) return;
+      const data = await r.json();
       setLeaves(data);
-      setLastUpdated(new Date());
     } catch (_) {
       // keep old data on network error
     } finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, [employeeId]);
 
-  // Initial fetch
-  useEffect(() => {
-    fetchLeaves(false);
-  }, [fetchLeaves]);
-
-  // Auto-refresh timer
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchLeaves]);
-
-  // Countdown ticker
-  useEffect(() => {
-    countdownRef.current = setInterval(() => {
-      setCountdown(c => (c <= 1 ? REFRESH_INTERVAL : c - 1));
-    }, 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchLeaves(false);
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchLeaves, fetchLeaves);
 
   const norm     = s => (s || "").toUpperCase();
   const pending  = leaves.filter(l => norm(l.status) === "PENDING").length;
@@ -98,8 +65,6 @@ export default function EmployeeDashboard() {
   const leaveBalance   = LEAVE_DISPLAY.map(l => ({ ...l, total: LEAVE_TOTALS[l.key], used: leaveUsed[l.key] || 0, remaining: LEAVE_TOTALS[l.key] - (leaveUsed[l.key] || 0) }));
   const totalRemaining = leaveBalance.reduce((s, b) => s + b.remaining, 0);
   const recentLeaves   = [...leaves].sort((a, b) => new Date(b.appliedOn || 0) - new Date(a.appliedOn || 0)).slice(0, 5);
-
-  const progress = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   const S = {
     page: { background: "#f5f6fa", minHeight: "100vh", padding: 24, fontFamily: "-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" },
@@ -119,35 +84,6 @@ export default function EmployeeDashboard() {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {/* Last updated */}
-          {lastUpdated && (
-            <span style={{ fontSize: 11, color: "#9ca3af" }}>
-              Updated {lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-            </span>
-          )}
-
-          {/* Countdown ring */}
-          <button
-            onClick={handleManualRefresh}
-            title={`Auto-refreshes in ${countdown}s`}
-            style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", background: "#eff6ff", color: "#2563eb", border: "1px solid #bfdbfe", borderRadius: 9, fontSize: 13, cursor: "pointer", fontWeight: 500 }}>
-            <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink: 0 }}>
-              <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3" />
-              <circle
-                cx="18" cy="18" r="15"
-                fill="none" stroke="#2563eb" strokeWidth="3"
-                strokeDasharray={`${2 * Math.PI * 15}`}
-                strokeDashoffset={`${2 * Math.PI * 15 * (1 - progress / 100)}`}
-                strokeLinecap="round"
-                transform="rotate(-90 18 18)"
-                style={{ transition: "stroke-dashoffset 1s linear" }}
-              />
-              <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-                {refreshing ? "↻" : countdown}
-              </text>
-            </svg>
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
 
           <button onClick={() => navigate("/employee/apply-leave")}
             style={{ padding: "9px 18px", background: "#2563eb", color: "#fff", border: "none", borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 7 }}>
@@ -155,17 +91,6 @@ export default function EmployeeDashboard() {
             Apply Leave
           </button>
         </div>
-      </div>
-
-      {/* Thin progress bar */}
-      <div style={{ height: 3, background: "#e5e7eb", borderRadius: 2, marginBottom: 20, overflow: "hidden" }}>
-        <div style={{
-          height: "100%",
-          background: "linear-gradient(90deg, #2563eb, #60a5fa)",
-          borderRadius: 2,
-          width: `${progress}%`,
-          transition: "width 1s linear"
-        }} />
       </div>
 
       {/* Stat cards */}
@@ -177,7 +102,7 @@ export default function EmployeeDashboard() {
           { label: "Rejected Leaves", value: loading ? "…" : rejected,       sub: "this year",         bg: "#fee2e2", color: "#dc2626", path: "/employee/leave-history" },
         ].map(s => (
           <div key={s.label} onClick={() => navigate(s.path)}
-            style={{ ...S.card, padding: "16px 18px", display: "flex", alignItems: "center", gap: 13, cursor: "pointer", opacity: refreshing ? 0.7 : 1, transition: "opacity .3s, transform .12s, box-shadow .12s" }}
+            style={{ ...S.card, padding: "16px 18px", display: "flex", alignItems: "center", gap: 13, cursor: "pointer", transition: "opacity .3s, transform .12s, box-shadow .12s" }}
             onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 4px 14px rgba(0,0,0,.08)"; }}
             onMouseLeave={e => { e.currentTarget.style.transform = "none"; e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,.04)"; }}>
             <div style={{ width: 42, height: 42, borderRadius: 11, background: s.bg, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -227,7 +152,7 @@ export default function EmployeeDashboard() {
               <thead><tr>{["Leave Type","From","To","Days","Status"].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
               <tbody>
                 {recentLeaves.map(l => (
-                  <tr key={l.id} style={{ opacity: refreshing ? 0.6 : 1, transition: "opacity .3s" }}>
+                  <tr key={l.id} style={{ transition: "opacity .3s" }}>
                     <td style={S.td}>{mapLeaveType(l.leaveType)}</td>
                     <td style={{ ...S.td, color: "#6b7280", fontSize: 11 }}>{l.fromDate || "—"}</td>
                     <td style={{ ...S.td, color: "#6b7280", fontSize: 11 }}>{l.toDate   || "—"}</td>

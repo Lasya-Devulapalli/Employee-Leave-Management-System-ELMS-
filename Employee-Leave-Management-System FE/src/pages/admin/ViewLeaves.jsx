@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { getAllLeaves, approveLeave, rejectLeave } from "../../api/leaveApi";
 import { getFileUrl } from "../../api/fileApi";
 
-const REFRESH_INTERVAL = 30;
 const AV_COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2"];
 const DEPARTMENTS = ["Computer Science","AI & DS","Electronics","HR","Transport","Finance"];
 const LEAVE_TYPES_DISPLAY = ["Casual Leave (CL)","Sick Leave (SL)","Study Leave (STL)","Leave Without Pay (LWP)","Earned Leave (EL)"];
@@ -54,27 +54,6 @@ function Toast({ show, message, type }) {
       </svg>
       {message}
     </div>
-  );
-}
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
   );
 }
 
@@ -181,9 +160,6 @@ function LeaveDetailModal({ leave, onApprove, onRejectClick, onClose }) {
 export default function ViewLeaves() {
   const [leaves,       setLeaves      ] = useState([]);
   const [loading,      setLoading     ] = useState(true);
-  const [refreshing,   setRefreshing  ] = useState(false);
-  const [countdown,    setCountdown   ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,  setLastUpdated ] = useState(null);
   const [search,       setSearch      ] = useState("");
   const [deptF,        setDeptF       ] = useState("");
   const [typeF,        setTypeF       ] = useState("");
@@ -193,43 +169,20 @@ export default function ViewLeaves() {
   const [showConflict, setShowConflict] = useState(true);
   const [toast,        setToast       ] = useState({ show:false, message:"", type:"ok" });
 
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
-
   const showToast = (message, type="ok") => { setToast({ show:true, message, type }); setTimeout(() => setToast(t=>({...t,show:false})), 3000); };
 
   const fetchLeaves = useCallback(async (silent = false) => {
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const res = await getAllLeaves();
       setLeaves(res.data);
-      setLastUpdated(new Date());
     } catch (_) {}
     finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, []);
 
-  useEffect(() => { fetchLeaves(false); }, [fetchLeaves]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchLeaves]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchLeaves(false);
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchLeaves, fetchLeaves);
 
   const approve = async (id) => {
     const l = leaves.find(x => x.id===id);
@@ -287,7 +240,6 @@ export default function ViewLeaves() {
   });
 
   const detailLeave = leaves.find(l => l.id === detailId) || null;
-  const progress    = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   const statBoxes = [
     { label:"Total Requests", value:total,    bg:"#f3f4f6", color:"#374151", filter:""          },
@@ -305,15 +257,7 @@ export default function ViewLeaves() {
           <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>View Leaves</h1>
           <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Review, approve or reject employee leave requests</p>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:16, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
       </div>
 
       {showConflict && conflicts.length > 0 && (
@@ -332,7 +276,7 @@ export default function ViewLeaves() {
           const isActive = statusF === s.filter && s.filter !== "";
           return (
             <div key={s.label} onClick={() => handleStatClick(s.filter)}
-              style={{ background:"#fff", border:isActive?`2px solid ${s.color}`:"1px solid #e5e7eb", borderRadius:12, padding:"13px 15px", display:"flex", alignItems:"center", gap:10, boxShadow:isActive?`0 0 0 3px ${s.bg}`:"0 1px 3px rgba(0,0,0,.04)", cursor:s.filter?"pointer":"default", transition:"all .15s", opacity:refreshing?0.7:1 }}>
+              style={{ background:"#fff", border:isActive?`2px solid ${s.color}`:"1px solid #e5e7eb", borderRadius:12, padding:"13px 15px", display:"flex", alignItems:"center", gap:10, boxShadow:isActive?`0 0 0 3px ${s.bg}`:"0 1px 3px rgba(0,0,0,.04)", cursor:s.filter?"pointer":"default", transition:"all .15s", }}>
               <div style={{ width:36, height:36, borderRadius:9, background:s.bg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
                 <span style={{ fontSize:17, fontWeight:700, color:s.color }}>{s.value}</span>
               </div>
@@ -394,7 +338,7 @@ export default function ViewLeaves() {
               const lt      = mapLeaveType(l.leaveType);
               const ns      = mapStatus(l.status);
               return (
-                <tr key={l.id} style={{ opacity:refreshing?0.6:1, transition:"opacity .3s" }}
+                <tr key={l.id} style={{ transition:"opacity .3s" }}
                   onMouseEnter={e=>e.currentTarget.style.background="#fafbff"}
                   onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                   <td style={{ ...S.td, color:"#9ca3af", fontSize:11 }}>{String(i+1).padStart(2,"0")}</td>

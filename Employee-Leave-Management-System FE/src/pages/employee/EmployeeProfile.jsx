@@ -1,3 +1,4 @@
+import useLiveData from "../../useLiveData";
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { API_BASE_URL } from "../../api/config";
@@ -39,8 +40,11 @@ export default function EmployeeProfile() {
       const initial = { name: user.name || "", email: user.email || "", phone: user.phone || "", dept: user.department || "", role: user.role || "Employee", city: user.city || "", address: user.address || "" };
       setForm(initial); setDraft(initial);
     }
-    if (employeeId) fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`).then(r => r.ok ? r.json() : []).then(setLeaves).catch(() => {});
-  }, [employeeId]);
+  }, [user]);
+
+  useLiveData(() => {
+    if (employeeId) return fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`).then(r => r.ok ? r.json() : Promise.reject()).then(setLeaves).catch(() => {});
+  }, employeeId);
 
   const showToast = (msg, isError = false) => { setToast({ show: true, message: msg, isError }); setTimeout(() => setToast(t => ({ ...t, show: false })), 3000); };
 

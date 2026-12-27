@@ -1,7 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { API_BASE_URL } from "../../api/config";
-
-const REFRESH_INTERVAL = 60;
 
 const LEAVE_COLORS = {
   CL:  { bg: "#bbf7d0", text: "#166534", label: "Casual Leave"      },
@@ -37,27 +36,6 @@ const S = {
   overlay:   { position: "fixed", inset: 0, background: "rgba(0,0,0,.3)", zIndex: 50, display: "flex", alignItems: "center", justifyContent: "center" },
   modal:     { background: "#fff", borderRadius: 14, padding: 22, width: 380, boxShadow: "0 20px 60px rgba(0,0,0,.15)", maxHeight: "80vh", overflowY: "auto" },
 };
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
-  );
-}
 
 function LeaveChip({ leave }) {
   const c = LEAVE_COLORS[leave.leaveType] || { bg: "#f3f4f6", text: "#374151" };
@@ -154,50 +132,25 @@ export default function LeaveCalendar() {
   const [moreDate,     setMoreDate  ] = useState(null);
   const [allLeaves,    setAllLeaves ] = useState([]);
   const [loading,      setLoading   ] = useState(true);
-  const [refreshing,   setRefreshing] = useState(false);
-  const [countdown,    setCountdown ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,  setLastUpdated] = useState(null);
   const [departments,  setDepts     ] = useState([]);
 
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
-
   const fetchLeaves = useCallback(async (silent = false) => {
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const r = await fetch(`${API_BASE_URL}/leaves`);
-      const data = r.ok ? await r.json() : [];
+      if (!r.ok) return;
+      const data = await r.json();
       const approved = data.filter(l => (l.status || "").toUpperCase() === "APPROVED");
       setAllLeaves(approved);
       const depts = [...new Set(approved.map(l => l.employee?.department).filter(Boolean))].sort();
       setDepts(depts);
-      setLastUpdated(new Date());
     } catch (_) {}
     finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, []);
 
-  useEffect(() => { fetchLeaves(false); }, [fetchLeaves]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchLeaves]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchLeaves(false);
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchLeaves, fetchLeaves);
 
   const changeMonth = (dir) => {
     let m = month + dir, y = year;
@@ -234,7 +187,6 @@ export default function LeaveCalendar() {
 
   const selectedLeaves = selectedDate ? getLeavesForDate(selectedDate) : [];
   const moreLeaves     = moreDate     ? getLeavesForDate(moreDate)     : [];
-  const progress       = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   return (
     <div style={S.page}>
@@ -243,15 +195,7 @@ export default function LeaveCalendar() {
           <h1 style={{ fontSize: 18, fontWeight: 600, color: "#111827" }}>Leave Calendar</h1>
           <p style={{ fontSize: 12, color: "#9ca3af", marginTop: 3 }}>Visual overview of all approved employee leaves across the month</p>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:16, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
       </div>
 
       <div style={S.topBar}>
@@ -288,7 +232,7 @@ export default function LeaveCalendar() {
       {loading ? (
         <div style={{ ...S.calCard, padding: 48, textAlign: "center", color: "#9ca3af", fontSize: 13 }}>Loading calendar...</div>
       ) : (
-        <div style={{ ...S.calCard, opacity: refreshing ? 0.7 : 1, transition: "opacity .3s" }}>
+        <div style={{ ...S.calCard, transition: "opacity .3s" }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", background: "#f9fafb", borderBottom: "1px solid #f0f1f3" }}>
             {DAYS.map(d => <div key={d} style={S.dayHdr}>{d}</div>)}
           </div>

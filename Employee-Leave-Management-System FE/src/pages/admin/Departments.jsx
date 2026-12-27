@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import useLiveData from "../../useLiveData";
+import { useState } from "react";
 import { API_BASE_URL } from "../../api/config";
 
 const COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
@@ -122,20 +123,21 @@ export default function Departments() {
     setTimeout(() => setToast(t => ({ ...t, show:false })), 3000);
   };
 
-  const fetchDepts = async () => {
-    setLoading(true);
+  const fetchDepts = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(API);
+      if (!res.ok) throw new Error("Request failed");
       const data = await res.json();
       setDepts(data);
     } catch {
-      showToast("Failed to load departments", "err");
+      if (!silent) showToast("Failed to load departments", "err");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchDepts(); }, []);
+  useLiveData(fetchDepts);
 
   const handleAdd = async () => {
     const v = input.trim();

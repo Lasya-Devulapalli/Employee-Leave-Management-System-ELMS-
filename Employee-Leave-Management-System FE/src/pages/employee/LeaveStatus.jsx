@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { getMyLeaves, cancelLeave } from "../../api/leaveApi";
 import { getFileUrl } from "../../api/fileApi";
 
-const REFRESH_INTERVAL = 30;
 const today = new Date();
 
 const isWithin30Days = (dateStr) => {
@@ -31,27 +31,6 @@ const statusBadge = (s) => {
   return { fontSize:10, fontWeight:600, padding:"3px 10px", borderRadius:20, display:"inline-block",
     background:statusColors[ns]?.bg, color:statusColors[ns]?.color };
 };
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
-  );
-}
 
 function DetailModal({ leave, onClose }) {
   if (!leave) return null;
@@ -136,12 +115,12 @@ function CancelModal({ leave, onConfirm, onCancel }) {
   );
 }
 
-function LeaveCard({ leave, onView, onCancel, refreshing }) {
+function LeaveCard({ leave, onView, onCancel }) {
   const ns = mapStatus(leave.status);
   const m  = statusColors[ns];
   const lt = mapLeaveType(leave.leaveType);
   return (
-    <div style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:12, padding:"16px 18px", display:"flex", alignItems:"center", gap:14, position:"relative", overflow:"hidden", boxShadow:"0 1px 3px rgba(0,0,0,.04)", opacity:refreshing?0.6:1, transition:"opacity .3s" }}>
+    <div style={{ background:"#fff", border:"1px solid #e5e7eb", borderRadius:12, padding:"16px 18px", display:"flex", alignItems:"center", gap:14, position:"relative", overflow:"hidden", boxShadow:"0 1px 3px rgba(0,0,0,.04)", transition:"opacity .3s" }}>
       <div style={{ position:"absolute", left:0, top:0, bottom:0, width:4, background:m.bar, borderRadius:"4px 0 0 4px" }}/>
       <div style={{ marginLeft:6 }}/>
       <div style={{ width:40, height:40, borderRadius:10, background:m.bg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, flexShrink:0 }}>{m.icon}</div>
@@ -195,15 +174,9 @@ export default function LeaveStatus() {
 
   const [leaves,       setLeaves      ] = useState([]);
   const [loading,      setLoading     ] = useState(true);
-  const [refreshing,   setRefreshing  ] = useState(false);
-  const [countdown,    setCountdown   ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,  setLastUpdated ] = useState(null);
   const [viewLeave,    setViewLeave   ] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [toast,        setToast       ] = useState({ show:false, message:"", type:"ok" });
-
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
 
   const showToast = (msg, type="ok") => {
     setToast({ show:true, message:msg, type });
@@ -212,37 +185,17 @@ export default function LeaveStatus() {
 
   const fetchLeaves = useCallback(async (silent = false) => {
     if (!user?.id) { setLoading(false); return; }
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const res = await getMyLeaves(user.id);
       setLeaves(res.data);
-      setLastUpdated(new Date());
     } catch(err) { console.error(err); }
     finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, [user]);
 
-  useEffect(() => { fetchLeaves(false); }, [fetchLeaves]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchLeaves]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchLeaves(false);
-    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchLeaves, fetchLeaves);
 
   const handleCancel = async () => {
     try {
@@ -262,7 +215,6 @@ export default function LeaveStatus() {
   const pendingCount  = pending.length;
   const approvedCount = leaves.filter(l=>mapStatus(l.status)==="Approved"&&isWithin30Days(l.appliedOn)).length;
   const rejectedCount = leaves.filter(l=>mapStatus(l.status)==="Rejected"&&isWithin30Days(l.appliedOn)).length;
-  const progress      = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   const S = {
     page: { background:"#f5f6fa", minHeight:"100vh", padding:24, fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" },
@@ -280,8 +232,6 @@ export default function LeaveStatus() {
           <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Track active requests and last 30 days activity</p>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
           <button onClick={()=>navigate("/employee/apply-leave")}
             style={{ padding:"9px 18px", background:"#2563eb", color:"#fff", border:"none", borderRadius:9, fontSize:13, fontWeight:600, cursor:"pointer", display:"flex", alignItems:"center", gap:7 }}>
             <svg style={{ width:14, height:14, stroke:"#fff", fill:"none", strokeWidth:2, strokeLinecap:"round", strokeLinejoin:"round" }} viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -290,18 +240,13 @@ export default function LeaveStatus() {
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:20, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
-      </div>
-
       <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:14, marginBottom:20 }}>
         {[
           { label:"Pending Approval",   value:pendingCount,  bg:"#fef9c3", color:"#b45309" },
           { label:"Approved (30 days)", value:approvedCount, bg:"#dcfce7", color:"#16a34a" },
           { label:"Rejected (30 days)", value:rejectedCount, bg:"#fee2e2", color:"#dc2626" },
         ].map(s=>(
-          <div key={s.label} style={{ ...S.card, padding:"14px 16px", display:"flex", alignItems:"center", gap:12, opacity:refreshing?0.7:1, transition:"opacity .3s" }}>
+          <div key={s.label} style={{ ...S.card, padding:"14px 16px", display:"flex", alignItems:"center", gap:12, transition:"opacity .3s" }}>
             <div style={{ width:38, height:38, borderRadius:10, background:s.bg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
               <span style={{ fontSize:17, fontWeight:700, color:s.color }}>{s.value}</span>
             </div>
@@ -335,7 +280,7 @@ export default function LeaveStatus() {
           </div>
         ) : (
           <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
-            {pending.map(l => <LeaveCard key={l.id} leave={l} onView={setViewLeave} onCancel={setCancelTarget} refreshing={refreshing}/>)}
+            {pending.map(l => <LeaveCard key={l.id} leave={l} onView={setViewLeave} onCancel={setCancelTarget}/>)}
           </div>
         )}
       </div>
@@ -349,7 +294,7 @@ export default function LeaveStatus() {
           <div style={{ ...S.card, padding:"32px", textAlign:"center", color:"#9ca3af", fontSize:13 }}>No recent activity in the last 30 days</div>
         ) : (
           <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
-            {recent.map(l => <LeaveCard key={l.id} leave={l} onView={setViewLeave} onCancel={setCancelTarget} refreshing={refreshing}/>)}
+            {recent.map(l => <LeaveCard key={l.id} leave={l} onView={setViewLeave} onCancel={setCancelTarget}/>)}
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { getAllEmployees, verifyEmployee, declineEmployee, updateEmployee, deleteEmployee } from "../../api/employeeApi";
 
-const REFRESH_INTERVAL = 30;
 const AV_COLORS   = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
 const DEPARTMENTS = ["Computer Science","AI & DS","Electronics","HR","Transport","Finance"];
 const ROLES       = ["Employee","Team Lead","Manager","HR"];
@@ -52,27 +52,6 @@ function Toast({ show, message, type }) {
       </svg>
       {message}
     </div>
-  );
-}
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
   );
 }
 
@@ -188,11 +167,11 @@ function DeleteModal({ emp, onConfirm, onCancel }) {
   );
 }
 
-function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, onDecline, onReapprove, refreshing }) {
+function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
   const col = getColor(employees, e.id);
   const ns  = normalizeStatus(e.status);
   return (
-    <tr style={{ borderBottom:"1px solid #f9fafb", opacity:refreshing?0.6:1, transition:"opacity .3s" }}>
+    <tr style={{ borderBottom:"1px solid #f9fafb", transition:"opacity .3s" }}>
       <td style={{ ...S.td, color:"#9ca3af", fontSize:12 }}>{String(i+1).padStart(2,"0")}</td>
       <td style={S.td}>
         <div style={{ display:"flex", alignItems:"center", gap:9 }}>
@@ -234,7 +213,7 @@ function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, 
   );
 }
 
-function SectionTable({ section, employees, search, dept, refreshing, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
+function SectionTable({ section, employees, search, dept, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
   const list = employees.filter(e => {
     const ns = normalizeStatus(e.status);
     if (section==="active"   && ns!=="Verified")  return false;
@@ -255,7 +234,7 @@ function SectionTable({ section, employees, search, dept, refreshing, onView, on
           {list.length === 0 ? (
             <tr><td colSpan={headers.length} style={{ textAlign:"center", color:"#d1d5db", fontSize:13, padding:48 }}>No employees found</td></tr>
           ) : list.map((e,i) => (
-            <EmpRow key={e.id} e={e} i={i} section={section} employees={employees} refreshing={refreshing}
+            <EmpRow key={e.id} e={e} i={i} section={section} employees={employees}
               onView={onView} onEdit={onEdit} onDelete={onDelete}
               onVerify={onVerify} onDecline={onDecline} onReapprove={onReapprove}/>
           ))}
@@ -271,9 +250,6 @@ function SectionTable({ section, employees, search, dept, refreshing, onView, on
 export default function Employees() {
   const [employees,  setEmployees ] = useState([]);
   const [loading,    setLoading   ] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [countdown,  setCountdown ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,setLastUpdated] = useState(null);
   const [section,    setSection   ] = useState(null);
   const [search,     setSearch    ] = useState("");
   const [deptF,      setDeptF     ] = useState("");
@@ -282,46 +258,23 @@ export default function Employees() {
   const [deleteEmp,  setDeleteEmp ] = useState(null);
   const [toast,      setToast     ] = useState({ show:false, message:"", type:"ok" });
 
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
-
   const showToast = (msg, type="ok") => {
     setToast({ show:true, message:msg, type });
     setTimeout(() => setToast(t=>({...t,show:false})), 3000);
   };
 
   const fetchEmployees = useCallback(async (silent = false) => {
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const res = await getAllEmployees();
       setEmployees(res.data);
-      setLastUpdated(new Date());
     } catch(err) { console.error(err); }
     finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, []);
 
-  useEffect(() => { fetchEmployees(false); }, [fetchEmployees]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchEmployees(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchEmployees]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchEmployees(false);
-    autoRef.current = setInterval(() => fetchEmployees(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchEmployees, fetchEmployees);
 
   const verify = async (id) => {
     const e = employees.find(x => x.id===id);
@@ -358,7 +311,6 @@ export default function Employees() {
   const activeCount   = employees.filter(e=>normalizeStatus(e.status)==="Verified").length;
   const pendingCount  = employees.filter(e=>normalizeStatus(e.status)==="Pending").length;
   const declinedCount = employees.filter(e=>normalizeStatus(e.status)==="Declined").length;
-  const progress      = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   const BOXES = [
     { key:"active",   label:"Active Employees",     count:activeCount,   bg:"#eff6ff", color:"#2563eb", sub:"Verified & working",   subColor:"#16a34a" },
@@ -375,21 +327,13 @@ export default function Employees() {
           <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>Employee Management</h1>
           <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Manage company employees and verify new registrations</p>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:20, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
       </div>
 
       <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:14, marginBottom:24 }}>
         {BOXES.map(b => (
           <div key={b.key} onClick={() => { setSection(b.key); setSearch(""); setDeptF(""); }}
-            style={{ background:"#fff", border:`2px solid ${section===b.key?b.color:"#e5e7eb"}`, borderRadius:14, padding:"18px 20px", cursor:"pointer", transition:"all .15s", boxShadow:section===b.key?`0 0 0 3px ${b.color}22`:"0 1px 3px rgba(0,0,0,.04)", transform:section===b.key?"translateY(-2px)":"none", opacity:refreshing?0.7:1 }}
+            style={{ background:"#fff", border:`2px solid ${section===b.key?b.color:"#e5e7eb"}`, borderRadius:14, padding:"18px 20px", cursor:"pointer", transition:"all .15s", boxShadow:section===b.key?`0 0 0 3px ${b.color}22`:"0 1px 3px rgba(0,0,0,.04)", transform:section===b.key?"translateY(-2px)":"none", }}
             onMouseEnter={e=>{ if(section!==b.key) e.currentTarget.style.transform="translateY(-2px)"; }}
             onMouseLeave={e=>{ if(section!==b.key) e.currentTarget.style.transform="none"; }}>
             <div style={{ width:40, height:40, borderRadius:10, background:b.bg, display:"flex", alignItems:"center", justifyContent:"center", marginBottom:8 }}>
@@ -418,7 +362,7 @@ export default function Employees() {
               {DEPARTMENTS.map(d=><option key={d}>{d}</option>)}
             </select>
           </div>
-          <SectionTable section={section} employees={employees} search={search} dept={deptF} refreshing={refreshing}
+          <SectionTable section={section} employees={employees} search={search} dept={deptF}
             onView={setViewEmp} onEdit={setEditEmp} onDelete={setDeleteEmp}
             onVerify={verify} onDecline={decline} onReapprove={reapprove}/>
         </>

@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import useLiveData from "../../useLiveData";
+import { useState, useCallback } from "react";
 import { API_BASE_URL } from "../../api/config";
 
-const REFRESH_INTERVAL = 60;
 const MONTHS_SHORT = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const LEAVE_COLORS = { CL: "#2563eb", SL: "#9333ea", EL: "#16a34a", STL: "#b45309", LWP: "#dc2626" };
 const LEAVE_LABELS = { CL: "Casual Leave", SL: "Sick Leave", EL: "Earned Leave", STL: "Study Leave", LWP: "Leave Without Pay" };
@@ -17,27 +17,6 @@ const S = {
   ct:       { fontSize: 14, fontWeight: 600, color: "#111827", marginBottom: 2 },
   cs:       { fontSize: 11, color: "#9ca3af", marginBottom: 16 },
 };
-
-function CountdownRing({ countdown, refreshing, total, onClick }) {
-  const progress = ((total - countdown) / total) * 100;
-  return (
-    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
-      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500, marginLeft:"auto" }}>
-      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
-        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
-          strokeDasharray={`${2*Math.PI*15}`}
-          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
-          strokeLinecap="round" transform="rotate(-90 18 18)"
-          style={{ transition:"stroke-dashoffset 1s linear" }}/>
-        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
-          {refreshing ? "↻" : countdown}
-        </text>
-      </svg>
-      {refreshing ? "Refreshing…" : "Refresh"}
-    </button>
-  );
-}
 
 function BarChart({ data, year }) {
   const max = Math.max(...data, 1);
@@ -121,23 +100,17 @@ function HBarChart({ deptData }) {
 export default function Analytics() {
   const [allLeaves,  setAllLeaves ] = useState([]);
   const [loading,    setLoading   ] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [countdown,  setCountdown ] = useState(REFRESH_INTERVAL);
-  const [lastUpdated,setLastUpdated] = useState(null);
   const [year,       setYear      ] = useState(new Date().getFullYear());
   const [deptF,      setDeptF     ] = useState("");
   const [years,      setYears     ] = useState([]);
   const [depts,      setDepts     ] = useState([]);
 
-  const autoRef      = useRef(null);
-  const countdownRef = useRef(null);
-
   const fetchData = useCallback(async (silent = false) => {
-    if (silent) setRefreshing(true);
-    else        setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const r = await fetch(`${API_BASE_URL}/leaves`);
-      const data = r.ok ? await r.json() : [];
+      if (!r.ok) return;
+      const data = await r.json();
       const approved = data.filter(l => (l.status || "").toUpperCase() === "APPROVED");
       setAllLeaves(approved);
       const ys = [...new Set(approved.map(l => l.fromDate?.split("-")[0]).filter(Boolean))].map(Number).sort((a, b) => b - a);
@@ -145,32 +118,13 @@ export default function Analytics() {
       else setYears([new Date().getFullYear()]);
       const ds = [...new Set(approved.map(l => l.employee?.department).filter(Boolean))].sort();
       setDepts(ds);
-      setLastUpdated(new Date());
     } catch (_) {}
     finally {
       setLoading(false);
-      setRefreshing(false);
-      setCountdown(REFRESH_INTERVAL);
     }
   }, []);
 
-  useEffect(() => { fetchData(false); }, [fetchData]);
-
-  useEffect(() => {
-    autoRef.current = setInterval(() => fetchData(true), REFRESH_INTERVAL * 1000);
-    return () => clearInterval(autoRef.current);
-  }, [fetchData]);
-
-  useEffect(() => {
-    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
-    return () => clearInterval(countdownRef.current);
-  }, []);
-
-  const handleManualRefresh = () => {
-    clearInterval(autoRef.current);
-    fetchData(false);
-    autoRef.current = setInterval(() => fetchData(true), REFRESH_INTERVAL * 1000);
-  };
+  useLiveData(fetchData, fetchData);
 
   const filtered = allLeaves.filter(l => {
     const lYear = l.fromDate?.split("-")[0];
@@ -194,7 +148,6 @@ export default function Analytics() {
 
   const totalApproved = filtered.length;
   const totalDays     = filtered.reduce((s, l) => s + (l.days || 0), 0);
-  const progress      = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   return (
     <div style={S.page}>
@@ -203,15 +156,7 @@ export default function Analytics() {
           <h1 style={{ fontSize: 18, fontWeight: 600, color: "#111827" }}>Analytics & Charts</h1>
           <p style={{ fontSize: 12, color: "#9ca3af", marginTop: 3 }}>Visual overview of leave trends, usage and department distribution</p>
         </div>
-        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
-          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
-        </div>
-      </div>
 
-      {/* Progress bar */}
-      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:16, overflow:"hidden" }}>
-        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
       </div>
 
       <div style={S.filterBar}>
@@ -233,7 +178,7 @@ export default function Analytics() {
       {loading ? (
         <div style={{ ...S.card, textAlign: "center", padding: 48, color: "#9ca3af" }}>Loading analytics...</div>
       ) : (
-        <div style={{ opacity: refreshing ? 0.7 : 1, transition: "opacity .3s" }}>
+        <div style={{ transition: "opacity .3s" }}>
           <div style={S.grid}>
             <div style={S.card}>
               <div style={S.ct}>Monthly leave trends</div>

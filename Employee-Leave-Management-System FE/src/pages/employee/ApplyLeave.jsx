@@ -1,3 +1,4 @@
+import useLiveData from "../../useLiveData";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -65,10 +66,10 @@ export default function ApplyLeave() {
   const today       = new Date().toISOString().split("T")[0];
 
   // Fetch employee's approved leaves to compute real balance
-  useEffect(() => {
+  useLiveData(() => {
     if (!employeeId) return;
-    fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`)
-      .then(r => r.ok ? r.json() : [])
+    return fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`)
+      .then(r => r.ok ? r.json() : Promise.reject())
       .then(data => {
         const used = {};
         data.filter(l => (l.status || "").toUpperCase() === "APPROVED").forEach(l => {
@@ -79,7 +80,7 @@ export default function ApplyLeave() {
         setLoadingBal(false);
       })
       .catch(() => setLoadingBal(false));
-  }, [employeeId]);
+  }, employeeId);
 
   // Build leave types with real remaining balance
   const leaveTypes = LEAVE_CONFIG.map(l => ({

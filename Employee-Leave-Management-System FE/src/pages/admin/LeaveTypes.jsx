@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import useLiveData from "../../useLiveData";
+import { useState } from "react";
 import { API_BASE_URL } from "../../api/config";
 
 const COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
@@ -128,20 +129,21 @@ export default function LeaveTypes() {
     setTimeout(() => setToast(t => ({...t, show:false})), 3000);
   };
 
-  const fetchTypes = async () => {
-    setLoading(true);
+  const fetchTypes = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(API);
+      if (!res.ok) throw new Error("Request failed");
       const data = await res.json();
       setTypes(data);
     } catch {
-      showToast("Failed to load leave types", "err");
+      if (!silent) showToast("Failed to load leave types", "err");
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchTypes(); }, []);
+  useLiveData(fetchTypes);
 
   const handleAdd = async () => {
     const n = name.trim();
