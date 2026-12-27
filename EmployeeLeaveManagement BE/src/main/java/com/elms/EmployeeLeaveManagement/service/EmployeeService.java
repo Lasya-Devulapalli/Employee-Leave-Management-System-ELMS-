@@ -12,6 +12,13 @@ import java.util.Optional;
 
 @Service
 public class EmployeeService {
+    private final org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder encoder =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder();
+
+    private boolean matches(String raw, String stored) {
+        if (raw == null || stored == null) return false;
+        return stored.startsWith("$2") ? encoder.matches(raw, stored) : stored.equals(raw);
+    }
 
     @Autowired
     private EmployeeRepository employeeRepository;
@@ -30,6 +37,8 @@ public class EmployeeService {
             throw new RuntimeException("Email already registered");
         }
         employee.setStatus(Employee.Status.PENDING);
+        employee.setId(null);
+        employee.setPassword(encoder.encode(employee.getPassword()));
         Employee saved = employeeRepository.save(employee);
         notificationService.notifyAdminEmployeeRegistered(saved.getName());
         return saved;
@@ -95,20 +104,20 @@ public class EmployeeService {
 
     public Optional<Employee> login(String email, String password) {
         return employeeRepository.findByEmail(email)
-                .filter(emp -> emp.getPassword().equals(password)
+                .filter(emp -> matches(password, emp.getPassword())
                         && emp.getStatus() == Employee.Status.VERIFIED);
     }
 
     public void changePassword(Long id, String currentPassword, String newPassword) {
         Employee emp = employeeRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Employee not found"));
-        if (!emp.getPassword().equals(currentPassword)) {
+        if (!matches(currentPassword, emp.getPassword())) {
             throw new RuntimeException("Current password is incorrect");
         }
         if (newPassword == null || newPassword.trim().length() < 6) {
             throw new RuntimeException("New password must be at least 6 characters");
         }
-        emp.setPassword(newPassword);
+        emp.setPassword(encoder.encode(newPassword));
         employeeRepository.save(emp);
     }
 }
