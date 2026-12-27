@@ -33,7 +33,7 @@ export default function EmployeeLogin() {
   const handleLogin = async () => {
   setLoginErr(false); setPending(false);
   try {
-    const res = await loginEmployee(lEmail, lPass);
+    const res = await loginEmployee(lEmail.trim(), lPass);
     const emp = res.data;
     // ✅ Save ALL fields from backend response
     login({
@@ -52,7 +52,7 @@ export default function EmployeeLogin() {
     if (msg.toLowerCase().includes("not verified") || msg.toLowerCase().includes("pending")) {
       setPending(true);
     } else {
-      setLoginErr(true);
+      setLoginErr(msg || "Sign-in request failed. Please refresh and try again.");
       setTimeout(() => setLoginErr(false), 3000);
     }
   }
@@ -168,7 +168,7 @@ export default function EmployeeLogin() {
               {loginErr && (
                 <div style={{ background:"#fef2f2", border:"1px solid #fecaca", color:"#b91c1c", borderRadius:9, fontSize:12, padding:"9px 12px", marginBottom:14, display:"flex", alignItems:"center", gap:7 }}>
                   <svg style={{ width:13, height:13, stroke:"currentColor", fill:"none", strokeWidth:2, strokeLinecap:"round", strokeLinejoin:"round" }} viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                  Invalid email or password. Please try again.
+                  {loginErr}
                 </div>
               )}
               {pending && (
@@ -200,18 +200,6 @@ export default function EmployeeLogin() {
 
               <button style={S.btn} onClick={handleLogin}>Sign in to Dashboard</button>
 
-              <div style={{ textAlign:"center", fontSize:12, color:"#9ca3af", marginBottom:14 }}>or use demo credentials</div>
-              <div style={{ background:"#f8faff", border:"1px solid #e0eaff", borderRadius:10, padding:"12px 14px", display:"flex", gap:10 }}>
-                <div style={{ flex:1, textAlign:"center" }}>
-                  <div style={{ fontSize:12, fontWeight:600, color:"#2563eb" }}>jp@gmail.com</div>
-                  <div style={{ fontSize:10, color:"#9ca3af", marginTop:1 }}>Email</div>
-                </div>
-                <div style={{ width:1, background:"#e0eaff" }}/>
-                <div style={{ flex:1, textAlign:"center" }}>
-                  <div style={{ fontSize:12, fontWeight:600, color:"#2563eb" }}>123456</div>
-                  <div style={{ fontSize:10, color:"#9ca3af", marginTop:1 }}>Password</div>
-                </div>
-              </div>
             </>
           )}
 

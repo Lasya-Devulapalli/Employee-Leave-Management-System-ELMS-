@@ -18,12 +18,12 @@ export default function AdminLogin() {
     if (!email || !password) { setError("Please enter email and password"); return; }
     setLoading(true);
     try {
-      const res   = await loginAdmin(email, password);
+      const res   = await loginAdmin(email.trim(), password);
       const admin = res.data;
       login({ id:admin.id, name:admin.name, email:admin.email, phone:admin.phone, role:"admin" });
       navigate("/admin/dashboard");
     } catch (err) {
-      setError(err.response?.data?.error || "Invalid email or password");
+      setError(err.response?.data?.error || "Sign-in request failed. Please refresh and try again.");
     } finally {
       setLoading(false);
     }
@@ -120,23 +120,7 @@ export default function AdminLogin() {
             {loading ? "Signing in..." : "Sign in to Dashboard"}
           </button>
 
-          {/* Demo credentials */}
-          <div style={{ textAlign:"center", fontSize:12, color:"#9ca3af", marginBottom:12 }}>or use demo credentials</div>
-          <div style={{ background:"#f8faff", border:"1px solid #e0eaff", borderRadius:10, padding:"12px 14px", display:"flex", gap:10, cursor:"pointer" }}
-            onClick={() => { setEmail("admin@company.com"); setPassword("admin123"); }}>
-            <div style={{ flex:1, textAlign:"center" }}>
-              <div style={{ fontSize:12, fontWeight:600, color:"#2563eb" }}>admin@company.com</div>
-              <div style={{ fontSize:10, color:"#9ca3af", marginTop:1 }}>Email</div>
-            </div>
-            <div style={{ width:1, background:"#e0eaff" }}/>
-            <div style={{ flex:1, textAlign:"center" }}>
-              <div style={{ fontSize:12, fontWeight:600, color:"#2563eb" }}>admin123</div>
-              <div style={{ fontSize:10, color:"#9ca3af", marginTop:1 }}>Password</div>
-            </div>
-          </div>
-          <div style={{ textAlign:"center", marginTop:10, fontSize:11, color:"#9ca3af" }}>
-            Click the box above to auto-fill credentials
-          </div>
+
 
         </div>
       </div>
