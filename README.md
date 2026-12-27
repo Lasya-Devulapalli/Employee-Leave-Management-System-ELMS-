@@ -62,3 +62,6 @@ npm start
 ## 👩‍💻 Author
 
 * Sahika Kandukuri
+
+### Backend configuration
+Copy `application.properties.example` to `application.properties` in the backend's src/main/resources folder. Set DB_PASSWORD in the environment or copy application-local.properties.example to application-local.properties and enter your local password there.

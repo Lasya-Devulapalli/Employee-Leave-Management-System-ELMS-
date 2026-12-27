@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { applyLeave } from "../../api/leaveApi";
 import { uploadFile } from "../../api/fileApi";
+import { API_BASE_URL } from "../../api/config";
 
 
 const LEAVE_CONFIG = [
@@ -66,7 +67,7 @@ export default function ApplyLeave() {
   // Fetch employee's approved leaves to compute real balance
   useEffect(() => {
     if (!employeeId) return;
-    fetch(`http://localhost:8080/api/leaves/employee/${employeeId}`)
+    fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`)
       .then(r => r.ok ? r.json() : [])
       .then(data => {
         const used = {};
@@ -97,6 +98,11 @@ export default function ApplyLeave() {
   useEffect(() => {
     if (fromDate && toDate && toDate < fromDate) setToDate("");
   }, [fromDate]);
+
+  // Clear overlap error when dates change
+  useEffect(() => {
+    setErrors(ev => ({ ...ev, overlap: null }));
+  }, [fromDate, toDate]);
 
   const validate = () => {
     const e = {};
@@ -147,7 +153,13 @@ export default function ApplyLeave() {
       showToast("Leave request submitted successfully!");
       setTimeout(() => navigate("/employee/leave-status"), 2000);
     } catch (err) {
-      const msg = err.response?.data?.error || "Failed to submit. Try again.";
+      const msg = err.response?.data?.error || err.response?.data?.message || "Failed to submit. Try again.";
+
+      // ✅ If it's an overlap error, show it as an inline banner too
+      if (msg.toLowerCase().includes("already have") || msg.toLowerCase().includes("overlap")) {
+        setErrors(ev => ({ ...ev, overlap: msg }));
+      }
+
       showToast(msg, "err");
     } finally {
       setUploading(false);
@@ -197,6 +209,17 @@ export default function ApplyLeave() {
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: "#15803d" }}>Leave request submitted!</div>
                 <div style={{ fontSize: 12, color: "#16a34a", marginTop: 1 }}>Redirecting to Leave Status...</div>
+              </div>
+            </div>
+          )}
+
+          {/* ✅ Overlap error banner */}
+          {errors.overlap && (
+            <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "12px 16px", marginBottom: 20, display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <svg style={{ width: 16, height: 16, stroke: "#dc2626", fill: "none", strokeWidth: 2, strokeLinecap: "round", flexShrink: 0, marginTop: 1 }} viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: "#b91c1c" }}>Date Conflict Detected</div>
+                <div style={{ fontSize: 12, color: "#dc2626", marginTop: 2 }}>{errors.overlap}</div>
               </div>
             </div>
           )}

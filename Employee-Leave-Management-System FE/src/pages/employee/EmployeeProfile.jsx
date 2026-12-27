@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { API_BASE_URL } from "../../api/config";
 
 const LEAVE_TOTALS = { CL: 10, SL: 10, EL: 15, STL: 30 };
 const LEAVE_DISPLAY = [
@@ -38,7 +39,7 @@ export default function EmployeeProfile() {
       const initial = { name: user.name || "", email: user.email || "", phone: user.phone || "", dept: user.department || "", role: user.role || "Employee", city: user.city || "", address: user.address || "" };
       setForm(initial); setDraft(initial);
     }
-    if (employeeId) fetch(`http://localhost:8080/api/leaves/employee/${employeeId}`).then(r => r.ok ? r.json() : []).then(setLeaves).catch(() => {});
+    if (employeeId) fetch(`${API_BASE_URL}/leaves/employee/${employeeId}`).then(r => r.ok ? r.json() : []).then(setLeaves).catch(() => {});
   }, [employeeId]);
 
   const showToast = (msg, isError = false) => { setToast({ show: true, message: msg, isError }); setTimeout(() => setToast(t => ({ ...t, show: false })), 3000); };
@@ -46,7 +47,7 @@ export default function EmployeeProfile() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch(`http://localhost:8080/api/employees/${employeeId}`, {
+      const res = await fetch(`${API_BASE_URL}/employees/${employeeId}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: draft.name, phone: draft.phone, department: draft.dept, role: draft.role, city: draft.city, address: draft.address }),
       });
@@ -67,7 +68,7 @@ export default function EmployeeProfile() {
     if (pwForm.newPw.length < 6) { showToast("New password must be at least 6 characters", true); return; }
     setPwSaving(true);
     try {
-      const res = await fetch(`http://localhost:8080/api/employees/${employeeId}/change-password`, {
+      const res = await fetch(`${API_BASE_URL}/employees/${employeeId}/change-password`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ currentPassword: pwForm.current, newPassword: pwForm.newPw }),
       });

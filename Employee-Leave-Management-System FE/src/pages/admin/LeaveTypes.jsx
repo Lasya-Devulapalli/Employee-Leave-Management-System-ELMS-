@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
+import { API_BASE_URL } from "../../api/config";
 
 const COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
-const API = "http://localhost:8080/api/leave-types";
+const API = `${API_BASE_URL}/leave-types`;
 
 const getAbbr = (name) => {
   const words = name.trim().split(" ");

@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { getAllEmployees, verifyEmployee, declineEmployee, updateEmployee, deleteEmployee } from "../../api/employeeApi";
 
-const AV_COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
+const REFRESH_INTERVAL = 30;
+const AV_COLORS   = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
 const DEPARTMENTS = ["Computer Science","AI & DS","Electronics","HR","Transport","Finance"];
 const ROLES       = ["Employee","Team Lead","Manager","HR"];
 
@@ -10,14 +11,11 @@ const getColor = (employees, id) => {
   const i = employees.findIndex(e => e.id === id);
   return AV_COLORS[Math.max(i, 0) % AV_COLORS.length];
 };
-
-/* Backend sends VERIFIED/PENDING/DECLINED — map to display */
 const normalizeStatus = (s) => {
   if (!s) return "Pending";
   const m = { VERIFIED:"Verified", PENDING:"Pending", DECLINED:"Declined" };
   return m[s.toUpperCase()] || s;
 };
-
 const statusBadge = (s) => {
   const ns = normalizeStatus(s);
   return ns === "Verified" ? { background:"#dcfce7", color:"#16a34a", fontSize:11, fontWeight:600, padding:"3px 10px", borderRadius:20, display:"inline-block" }
@@ -57,6 +55,27 @@ function Toast({ show, message, type }) {
   );
 }
 
+function CountdownRing({ countdown, refreshing, total, onClick }) {
+  const progress = ((total - countdown) / total) * 100;
+  return (
+    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
+      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
+      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
+          strokeDasharray={`${2*Math.PI*15}`}
+          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
+          strokeLinecap="round" transform="rotate(-90 18 18)"
+          style={{ transition:"stroke-dashoffset 1s linear" }}/>
+        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
+          {refreshing ? "↻" : countdown}
+        </text>
+      </svg>
+      {refreshing ? "Refreshing…" : "Refresh"}
+    </button>
+  );
+}
+
 function ViewModal({ emp, employees, onEdit, onClose }) {
   if (!emp) return null;
   const col = getColor(employees, emp.id);
@@ -80,14 +99,7 @@ function ViewModal({ emp, employees, onEdit, onClose }) {
           </div>
         </div>
         <div style={{ padding:"16px 22px", display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
-          {[
-            ["EMPLOYEE ID", `EMP-00${emp.id}`],
-            ["DEPARTMENT",  emp.department || emp.dept || "—"],
-            ["PHONE",       emp.phone || "—"],
-            ["ROLE",        emp.role || "Employee"],
-            ["CITY",        emp.city || "—"],
-            ["STATUS",      ns],
-          ].map(([l,v])=>(
+          {[["EMPLOYEE ID",`EMP-00${emp.id}`],["DEPARTMENT",emp.department||emp.dept||"—"],["PHONE",emp.phone||"—"],["ROLE",emp.role||"Employee"],["CITY",emp.city||"—"],["STATUS",ns]].map(([l,v])=>(
             <div key={l} style={{ background:"#f9fafb", borderRadius:9, padding:"10px 12px" }}>
               <div style={{ fontSize:10, fontWeight:600, color:"#9ca3af", letterSpacing:".4px", marginBottom:3 }}>{l}</div>
               <div style={{ fontSize:13, fontWeight:500, color:"#111827" }}>{v}</div>
@@ -109,13 +121,7 @@ function ViewModal({ emp, employees, onEdit, onClose }) {
 }
 
 function EditModal({ emp, employees, onSave, onClose }) {
-  const [form, setForm] = useState({
-    name:  emp.name  || "",
-    email: emp.email || "",
-    phone: emp.phone || "",
-    dept:  emp.department || emp.dept || "",
-    role:  emp.role  || "Employee",
-  });
+  const [form, setForm] = useState({ name:emp.name||"", email:emp.email||"", phone:emp.phone||"", dept:emp.department||emp.dept||"", role:emp.role||"Employee" });
   const col = getColor(employees, emp.id);
   return (
     <div style={S.overlay} onClick={onClose}>
@@ -182,11 +188,11 @@ function DeleteModal({ emp, onConfirm, onCancel }) {
   );
 }
 
-function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
+function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, onDecline, onReapprove, refreshing }) {
   const col = getColor(employees, e.id);
   const ns  = normalizeStatus(e.status);
   return (
-    <tr style={{ borderBottom:"1px solid #f9fafb" }}>
+    <tr style={{ borderBottom:"1px solid #f9fafb", opacity:refreshing?0.6:1, transition:"opacity .3s" }}>
       <td style={{ ...S.td, color:"#9ca3af", fontSize:12 }}>{String(i+1).padStart(2,"0")}</td>
       <td style={S.td}>
         <div style={{ display:"flex", alignItems:"center", gap:9 }}>
@@ -228,7 +234,7 @@ function EmpRow({ e, i, section, employees, onView, onEdit, onDelete, onVerify, 
   );
 }
 
-function SectionTable({ section, employees, search, dept, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
+function SectionTable({ section, employees, search, dept, refreshing, onView, onEdit, onDelete, onVerify, onDecline, onReapprove }) {
   const list = employees.filter(e => {
     const ns = normalizeStatus(e.status);
     if (section==="active"   && ns!=="Verified")  return false;
@@ -238,13 +244,9 @@ function SectionTable({ section, employees, search, dept, onView, onEdit, onDele
     const md = !dept   || (e.department||e.dept) === dept;
     return ms && md;
   });
-
-  const headers = section==="active"
-    ? ["#","Employee","Phone","Department","Role","Actions"]
-    : section==="pending"
-    ? ["#","Employee","Phone","Department","Registered","Actions"]
+  const headers = section==="active" ? ["#","Employee","Phone","Department","Role","Actions"]
+    : section==="pending" ? ["#","Employee","Phone","Department","Registered","Actions"]
     : ["#","Employee","Phone","Department","Actions"];
-
   return (
     <div style={{ ...S.card, overflow:"hidden" }}>
       <table style={{ width:"100%", borderCollapse:"collapse" }}>
@@ -253,7 +255,7 @@ function SectionTable({ section, employees, search, dept, onView, onEdit, onDele
           {list.length === 0 ? (
             <tr><td colSpan={headers.length} style={{ textAlign:"center", color:"#d1d5db", fontSize:13, padding:48 }}>No employees found</td></tr>
           ) : list.map((e,i) => (
-            <EmpRow key={e.id} e={e} i={i} section={section} employees={employees}
+            <EmpRow key={e.id} e={e} i={i} section={section} employees={employees} refreshing={refreshing}
               onView={onView} onEdit={onEdit} onDelete={onDelete}
               onVerify={onVerify} onDecline={onDecline} onReapprove={onReapprove}/>
           ))}
@@ -269,6 +271,9 @@ function SectionTable({ section, employees, search, dept, onView, onEdit, onDele
 export default function Employees() {
   const [employees,  setEmployees ] = useState([]);
   const [loading,    setLoading   ] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [countdown,  setCountdown ] = useState(REFRESH_INTERVAL);
+  const [lastUpdated,setLastUpdated] = useState(null);
   const [section,    setSection   ] = useState(null);
   const [search,     setSearch    ] = useState("");
   const [deptF,      setDeptF     ] = useState("");
@@ -277,60 +282,70 @@ export default function Employees() {
   const [deleteEmp,  setDeleteEmp ] = useState(null);
   const [toast,      setToast     ] = useState({ show:false, message:"", type:"ok" });
 
+  const autoRef      = useRef(null);
+  const countdownRef = useRef(null);
+
   const showToast = (msg, type="ok") => {
     setToast({ show:true, message:msg, type });
     setTimeout(() => setToast(t=>({...t,show:false})), 3000);
   };
 
-  /* ── Load employees from backend ── */
-  useEffect(() => {
-    getAllEmployees()
-      .then(res => { setEmployees(res.data); setLoading(false); })
-      .catch(err => { console.error(err); setLoading(false); });
+  const fetchEmployees = useCallback(async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else        setLoading(true);
+    try {
+      const res = await getAllEmployees();
+      setEmployees(res.data);
+      setLastUpdated(new Date());
+    } catch(err) { console.error(err); }
+    finally {
+      setLoading(false);
+      setRefreshing(false);
+      setCountdown(REFRESH_INTERVAL);
+    }
   }, []);
+
+  useEffect(() => { fetchEmployees(false); }, [fetchEmployees]);
+
+  useEffect(() => {
+    autoRef.current = setInterval(() => fetchEmployees(true), REFRESH_INTERVAL * 1000);
+    return () => clearInterval(autoRef.current);
+  }, [fetchEmployees]);
+
+  useEffect(() => {
+    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
+    return () => clearInterval(countdownRef.current);
+  }, []);
+
+  const handleManualRefresh = () => {
+    clearInterval(autoRef.current);
+    fetchEmployees(false);
+    autoRef.current = setInterval(() => fetchEmployees(true), REFRESH_INTERVAL * 1000);
+  };
 
   const verify = async (id) => {
     const e = employees.find(x => x.id===id);
-    try {
-      const res = await verifyEmployee(id);
-      setEmployees(employees.map(x => x.id===id ? res.data : x));
-      showToast(`${e.name} verified — now Active`);
-    } catch(err) { showToast("Failed to verify","err"); }
+    try { const res = await verifyEmployee(id); setEmployees(employees.map(x => x.id===id ? res.data : x)); showToast(`${e.name} verified — now Active`); }
+    catch(err) { showToast("Failed to verify","err"); }
   };
-
   const decline = async (id) => {
     const e = employees.find(x => x.id===id);
-    try {
-      const res = await declineEmployee(id);
-      setEmployees(employees.map(x => x.id===id ? res.data : x));
-      showToast(`${e.name} registration declined`,"err");
-    } catch(err) { showToast("Failed to decline","err"); }
+    try { const res = await declineEmployee(id); setEmployees(employees.map(x => x.id===id ? res.data : x)); showToast(`${e.name} registration declined`,"err"); }
+    catch(err) { showToast("Failed to decline","err"); }
   };
-
   const reapprove = async (id) => {
     const e = employees.find(x => x.id===id);
-    try {
-      const res = await verifyEmployee(id);
-      setEmployees(employees.map(x => x.id===id ? res.data : x));
-      showToast(`${e.name} re-approved — now Active`);
-    } catch(err) { showToast("Failed to re-approve","err"); }
+    try { const res = await verifyEmployee(id); setEmployees(employees.map(x => x.id===id ? res.data : x)); showToast(`${e.name} re-approved — now Active`); }
+    catch(err) { showToast("Failed to re-approve","err"); }
   };
-
   const handleSave = async (id, form) => {
     try {
-      const res = await updateEmployee(id, {
-        name:       form.name,
-        email:      form.email,
-        phone:      form.phone,
-        department: form.dept,
-        role:       form.role,
-      });
+      const res = await updateEmployee(id, { name:form.name, email:form.email, phone:form.phone, department:form.dept, role:form.role });
       setEmployees(employees.map(e => e.id===id ? res.data : e));
       setEditEmp(null);
       showToast("Employee details updated successfully");
     } catch(err) { showToast("Update failed","err"); }
   };
-
   const handleDelete = async () => {
     try {
       await deleteEmployee(deleteEmp.id);
@@ -343,6 +358,7 @@ export default function Employees() {
   const activeCount   = employees.filter(e=>normalizeStatus(e.status)==="Verified").length;
   const pendingCount  = employees.filter(e=>normalizeStatus(e.status)==="Pending").length;
   const declinedCount = employees.filter(e=>normalizeStatus(e.status)==="Declined").length;
+  const progress      = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
   const BOXES = [
     { key:"active",   label:"Active Employees",     count:activeCount,   bg:"#eff6ff", color:"#2563eb", sub:"Verified & working",   subColor:"#16a34a" },
@@ -350,27 +366,32 @@ export default function Employees() {
     { key:"declined", label:"Declined",             count:declinedCount, bg:"#fee2e2", color:"#dc2626", sub:"Registration rejected", subColor:"#dc2626" },
   ];
 
-  if (loading) return (
-    <div style={{ display:"flex", alignItems:"center", justifyContent:"center", height:"60vh", fontSize:14, color:"#9ca3af" }}>
-      Loading employees...
-    </div>
-  );
+  if (loading) return <div style={{ display:"flex", alignItems:"center", justifyContent:"center", height:"60vh", fontSize:14, color:"#9ca3af" }}>Loading employees...</div>;
 
   return (
     <div style={S.page}>
-      <div style={{ marginBottom:20 }}>
-        <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>Employee Management</h1>
-        <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Manage company employees and verify new registrations</p>
+      <div style={{ marginBottom:16, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+        <div>
+          <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>Employee Management</h1>
+          <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Manage company employees and verify new registrations</p>
+        </div>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
+          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
+        </div>
       </div>
 
-      {/* Stat Boxes */}
+      {/* Progress bar */}
+      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:20, overflow:"hidden" }}>
+        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
+      </div>
+
       <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:14, marginBottom:24 }}>
         {BOXES.map(b => (
           <div key={b.key} onClick={() => { setSection(b.key); setSearch(""); setDeptF(""); }}
-            style={{ background:"#fff", border:`2px solid ${section===b.key?b.color:"#e5e7eb"}`, borderRadius:14, padding:"18px 20px", cursor:"pointer", transition:"all .15s", boxShadow:section===b.key?`0 0 0 3px ${b.color}22`:"0 1px 3px rgba(0,0,0,.04)", transform:section===b.key?"translateY(-2px)":"none" }}
+            style={{ background:"#fff", border:`2px solid ${section===b.key?b.color:"#e5e7eb"}`, borderRadius:14, padding:"18px 20px", cursor:"pointer", transition:"all .15s", boxShadow:section===b.key?`0 0 0 3px ${b.color}22`:"0 1px 3px rgba(0,0,0,.04)", transform:section===b.key?"translateY(-2px)":"none", opacity:refreshing?0.7:1 }}
             onMouseEnter={e=>{ if(section!==b.key) e.currentTarget.style.transform="translateY(-2px)"; }}
-            onMouseLeave={e=>{ if(section!==b.key) e.currentTarget.style.transform="none"; }}
-          >
+            onMouseLeave={e=>{ if(section!==b.key) e.currentTarget.style.transform="none"; }}>
             <div style={{ width:40, height:40, borderRadius:10, background:b.bg, display:"flex", alignItems:"center", justifyContent:"center", marginBottom:8 }}>
               <span style={{ fontSize:18, fontWeight:700, color:b.color }}>{b.count}</span>
             </div>
@@ -397,7 +418,7 @@ export default function Employees() {
               {DEPARTMENTS.map(d=><option key={d}>{d}</option>)}
             </select>
           </div>
-          <SectionTable section={section} employees={employees} search={search} dept={deptF}
+          <SectionTable section={section} employees={employees} search={search} dept={deptF} refreshing={refreshing}
             onView={setViewEmp} onEdit={setEditEmp} onDelete={setDeleteEmp}
             onVerify={verify} onDecline={decline} onReapprove={reapprove}/>
         </>

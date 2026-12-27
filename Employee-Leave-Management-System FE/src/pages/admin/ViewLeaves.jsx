@@ -1,24 +1,22 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { getAllLeaves, approveLeave, rejectLeave } from "../../api/leaveApi";
 import { getFileUrl } from "../../api/fileApi";
 
+const REFRESH_INTERVAL = 30;
 const AV_COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2"];
 const DEPARTMENTS = ["Computer Science","AI & DS","Electronics","HR","Transport","Finance"];
 const LEAVE_TYPES_DISPLAY = ["Casual Leave (CL)","Sick Leave (SL)","Study Leave (STL)","Leave Without Pay (LWP)","Earned Leave (EL)"];
 
 const ini = (n) => n?.split(" ").map(w => w[0]).join("").toUpperCase().slice(0,2) || "?";
-
 const mapLeaveType = (t) => {
   const m = { CL:"Casual Leave (CL)", SL:"Sick Leave (SL)", EL:"Earned Leave (EL)", STL:"Study Leave (STL)", LWP:"Leave Without Pay (LWP)" };
   return m[(t||"").toUpperCase()] || t || "—";
 };
-
 const mapStatus = (s) => {
   if (!s) return "Pending";
   const m = { PENDING:"Pending", APPROVED:"Approved", REJECTED:"Rejected" };
   return m[s.toUpperCase()] || s;
 };
-
 const statusStyle = (s) => {
   const ns = mapStatus(s);
   return { fontSize:10, fontWeight:600, padding:"2px 8px", borderRadius:20, display:"inline-block",
@@ -59,6 +57,27 @@ function Toast({ show, message, type }) {
   );
 }
 
+function CountdownRing({ countdown, refreshing, total, onClick }) {
+  const progress = ((total - countdown) / total) * 100;
+  return (
+    <button onClick={onClick} title={`Auto-refreshes in ${countdown}s`}
+      style={{ display:"flex", alignItems:"center", gap:8, padding:"7px 14px", background:"#eff6ff", color:"#2563eb", border:"1px solid #bfdbfe", borderRadius:9, fontSize:13, cursor:"pointer", fontWeight:500 }}>
+      <svg width="18" height="18" viewBox="0 0 36 36" style={{ flexShrink:0 }}>
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#bfdbfe" strokeWidth="3"/>
+        <circle cx="18" cy="18" r="15" fill="none" stroke="#2563eb" strokeWidth="3"
+          strokeDasharray={`${2*Math.PI*15}`}
+          strokeDashoffset={`${2*Math.PI*15*(1-progress/100)}`}
+          strokeLinecap="round" transform="rotate(-90 18 18)"
+          style={{ transition:"stroke-dashoffset 1s linear" }}/>
+        <text x="18" y="22" textAnchor="middle" fontSize="12" fill="#2563eb" fontWeight="bold">
+          {refreshing ? "↻" : countdown}
+        </text>
+      </svg>
+      {refreshing ? "Refreshing…" : "Refresh"}
+    </button>
+  );
+}
+
 function RejectModal({ leave, onConfirm, onCancel }) {
   const [reason, setReason] = useState("");
   if (!leave) return null;
@@ -90,13 +109,12 @@ function RejectModal({ leave, onConfirm, onCancel }) {
 
 function LeaveDetailModal({ leave, onApprove, onRejectClick, onClose }) {
   if (!leave) return null;
-  const empName = leave.employee?.name || "—";
+  const empName  = leave.employee?.name || "—";
   const empEmail = leave.employee?.email || "—";
   const empDept  = leave.employee?.department || "—";
   const lt  = mapLeaveType(leave.leaveType);
   const ns  = mapStatus(leave.status);
   const isPending = ns === "Pending";
-
   return (
     <div style={S.overlay} onClick={onClose}>
       <div style={S.modal} onClick={e => e.stopPropagation()}>
@@ -163,22 +181,55 @@ function LeaveDetailModal({ leave, onApprove, onRejectClick, onClose }) {
 export default function ViewLeaves() {
   const [leaves,       setLeaves      ] = useState([]);
   const [loading,      setLoading     ] = useState(true);
+  const [refreshing,   setRefreshing  ] = useState(false);
+  const [countdown,    setCountdown   ] = useState(REFRESH_INTERVAL);
+  const [lastUpdated,  setLastUpdated ] = useState(null);
   const [search,       setSearch      ] = useState("");
   const [deptF,        setDeptF       ] = useState("");
   const [typeF,        setTypeF       ] = useState("");
-  const [statusF,      setStatusF     ] = useState(""); // "" = All
+  const [statusF,      setStatusF     ] = useState("");
   const [detailId,     setDetailId    ] = useState(null);
   const [rejectTarget, setRejectTarget] = useState(null);
   const [showConflict, setShowConflict] = useState(true);
   const [toast,        setToast       ] = useState({ show:false, message:"", type:"ok" });
 
+  const autoRef      = useRef(null);
+  const countdownRef = useRef(null);
+
   const showToast = (message, type="ok") => { setToast({ show:true, message, type }); setTimeout(() => setToast(t=>({...t,show:false})), 3000); };
 
-  useEffect(() => {
-    getAllLeaves()
-      .then(res => { setLeaves(res.data); setLoading(false); })
-      .catch(() => setLoading(false));
+  const fetchLeaves = useCallback(async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else        setLoading(true);
+    try {
+      const res = await getAllLeaves();
+      setLeaves(res.data);
+      setLastUpdated(new Date());
+    } catch (_) {}
+    finally {
+      setLoading(false);
+      setRefreshing(false);
+      setCountdown(REFRESH_INTERVAL);
+    }
   }, []);
+
+  useEffect(() => { fetchLeaves(false); }, [fetchLeaves]);
+
+  useEffect(() => {
+    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
+    return () => clearInterval(autoRef.current);
+  }, [fetchLeaves]);
+
+  useEffect(() => {
+    countdownRef.current = setInterval(() => setCountdown(c => c <= 1 ? REFRESH_INTERVAL : c - 1), 1000);
+    return () => clearInterval(countdownRef.current);
+  }, []);
+
+  const handleManualRefresh = () => {
+    clearInterval(autoRef.current);
+    fetchLeaves(false);
+    autoRef.current = setInterval(() => fetchLeaves(true), REFRESH_INTERVAL * 1000);
+  };
 
   const approve = async (id) => {
     const l = leaves.find(x => x.id===id);
@@ -207,10 +258,7 @@ export default function ViewLeaves() {
   const approved = leaves.filter(l => mapStatus(l.status) === "Approved").length;
   const rejected = leaves.filter(l => mapStatus(l.status) === "Rejected").length;
 
-  // Clicking a stat box sets the status filter (clicking again resets to "All")
-  const handleStatClick = (status) => {
-    setStatusF(prev => prev === status ? "" : status);
-  };
+  const handleStatClick = (status) => setStatusF(prev => prev === status ? "" : status);
 
   const filtered = leaves.filter(l => {
     const empName = l.employee?.name || "";
@@ -223,7 +271,6 @@ export default function ViewLeaves() {
            (!statusF || ns === statusF);
   });
 
-  // Conflict detection
   const conflicts = [];
   const dateMap   = {};
   leaves.filter(l => mapStatus(l.status) !== "Rejected").forEach(l => {
@@ -240,8 +287,8 @@ export default function ViewLeaves() {
   });
 
   const detailLeave = leaves.find(l => l.id === detailId) || null;
+  const progress    = ((REFRESH_INTERVAL - countdown) / REFRESH_INTERVAL) * 100;
 
-  // Stat box config — active stat gets highlighted border
   const statBoxes = [
     { label:"Total Requests", value:total,    bg:"#f3f4f6", color:"#374151", filter:""          },
     { label:"Pending",        value:pending,  bg:"#fef9c3", color:"#b45309", filter:"Pending"   },
@@ -253,9 +300,20 @@ export default function ViewLeaves() {
 
   return (
     <div style={S.page}>
-      <div style={{ marginBottom:16 }}>
-        <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>View Leaves</h1>
-        <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Review, approve or reject employee leave requests</p>
+      <div style={{ marginBottom:16, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+        <div>
+          <h1 style={{ fontSize:18, fontWeight:600, color:"#111827" }}>View Leaves</h1>
+          <p style={{ fontSize:12, color:"#9ca3af", marginTop:3 }}>Review, approve or reject employee leave requests</p>
+        </div>
+        <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+          {lastUpdated && <span style={{ fontSize:11, color:"#9ca3af" }}>Updated {lastUpdated.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>}
+          <CountdownRing countdown={countdown} refreshing={refreshing} total={REFRESH_INTERVAL} onClick={handleManualRefresh}/>
+        </div>
+      </div>
+
+      {/* Progress bar */}
+      <div style={{ height:3, background:"#e5e7eb", borderRadius:2, marginBottom:16, overflow:"hidden" }}>
+        <div style={{ height:"100%", background:"linear-gradient(90deg,#2563eb,#60a5fa)", borderRadius:2, width:`${progress}%`, transition:"width 1s linear" }}/>
       </div>
 
       {showConflict && conflicts.length > 0 && (
@@ -269,22 +327,19 @@ export default function ViewLeaves() {
         </div>
       )}
 
-      {/* ── CLICKABLE STAT BOXES ── */}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:12, marginBottom:14 }}>
         {statBoxes.map(s => {
           const isActive = statusF === s.filter && s.filter !== "";
           return (
-            <div key={s.label}
-              onClick={() => handleStatClick(s.filter)}
-              style={{ background:"#fff", border: isActive ? `2px solid ${s.color}` : "1px solid #e5e7eb", borderRadius:12, padding:"13px 15px", display:"flex", alignItems:"center", gap:10, boxShadow: isActive ? `0 0 0 3px ${s.bg}` : "0 1px 3px rgba(0,0,0,.04)", cursor: s.filter ? "pointer" : "default", transition:"all .15s" }}
-              title={s.filter ? `Click to show ${s.filter} only` : ""}>
+            <div key={s.label} onClick={() => handleStatClick(s.filter)}
+              style={{ background:"#fff", border:isActive?`2px solid ${s.color}`:"1px solid #e5e7eb", borderRadius:12, padding:"13px 15px", display:"flex", alignItems:"center", gap:10, boxShadow:isActive?`0 0 0 3px ${s.bg}`:"0 1px 3px rgba(0,0,0,.04)", cursor:s.filter?"pointer":"default", transition:"all .15s", opacity:refreshing?0.7:1 }}>
               <div style={{ width:36, height:36, borderRadius:9, background:s.bg, display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
                 <span style={{ fontSize:17, fontWeight:700, color:s.color }}>{s.value}</span>
               </div>
               <div>
                 <div style={{ fontSize:18, fontWeight:700, color:"#111827", lineHeight:1 }}>{s.value}</div>
-                <div style={{ fontSize:11, color: isActive ? s.color : "#9ca3af", marginTop:2, fontWeight: isActive ? 600 : 400 }}>
-                  {s.label}{isActive ? " ✓" : ""}
+                <div style={{ fontSize:11, color:isActive?s.color:"#9ca3af", marginTop:2, fontWeight:isActive?600:400 }}>
+                  {s.label}{isActive?" ✓":""}
                 </div>
               </div>
             </div>
@@ -292,7 +347,6 @@ export default function ViewLeaves() {
         })}
       </div>
 
-      {/* Active filter banner */}
       {statusF && (
         <div style={{ background:"#eff6ff", border:"1px solid #bfdbfe", borderRadius:9, padding:"8px 14px", marginBottom:12, display:"flex", alignItems:"center", justifyContent:"space-between" }}>
           <span style={{ fontSize:12, color:"#2563eb" }}>Showing <strong>{statusF}</strong> leaves only</span>
@@ -300,7 +354,6 @@ export default function ViewLeaves() {
         </div>
       )}
 
-      {/* Filters */}
       <div style={S.filterCard}>
         <div style={{ fontSize:11, fontWeight:600, color:"#6b7280", marginBottom:10 }}>FILTER REQUESTS</div>
         <div style={S.filterRow}>
@@ -322,12 +375,9 @@ export default function ViewLeaves() {
         </div>
       </div>
 
-      {/* Table */}
       <div style={S.tcard}>
         <div style={S.ttop}>
-          <span style={{ fontSize:13, fontWeight:600, color:"#111827" }}>
-            {statusF ? `${statusF} Leave Requests` : "All Leave Requests"}
-          </span>
+          <span style={{ fontSize:13, fontWeight:600, color:"#111827" }}>{statusF?`${statusF} Leave Requests`:"All Leave Requests"}</span>
           <span style={{ fontSize:12, color:"#9ca3af" }}>Showing {filtered.length} of {total} requests</span>
         </div>
         <table style={{ width:"100%", borderCollapse:"collapse" }}>
@@ -344,7 +394,7 @@ export default function ViewLeaves() {
               const lt      = mapLeaveType(l.leaveType);
               const ns      = mapStatus(l.status);
               return (
-                <tr key={l.id}
+                <tr key={l.id} style={{ opacity:refreshing?0.6:1, transition:"opacity .3s" }}
                   onMouseEnter={e=>e.currentTarget.style.background="#fafbff"}
                   onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
                   <td style={{ ...S.td, color:"#9ca3af", fontSize:11 }}>{String(i+1).padStart(2,"0")}</td>
@@ -362,7 +412,7 @@ export default function ViewLeaves() {
                   <td style={{ ...S.td, color:"#6b7280", fontSize:11, whiteSpace:"nowrap" }}>{l.fromDate || "—"}</td>
                   <td style={{ ...S.td, color:"#6b7280", fontSize:11, whiteSpace:"nowrap" }}>{l.toDate   || "—"}</td>
                   <td style={S.td}>
-                    <span style={{ fontSize:11, fontWeight:600, padding:"2px 7px", borderRadius:6, display:"inline-block", ...(l.days>2?{background:"#fef9c3",color:"#854d0e"}:{background:"#f3f4f6",color:"#374151"}) }}>{l.days || "?"}d</span>
+                    <span style={{ fontSize:11, fontWeight:600, padding:"2px 7px", borderRadius:6, display:"inline-block", ...(l.days>2?{background:"#fef9c3",color:"#854d0e"}:{background:"#f3f4f6",color:"#374151"}) }}>{l.days||"?"}d</span>
                   </td>
                   <td style={S.td}>
                     {l.fileName

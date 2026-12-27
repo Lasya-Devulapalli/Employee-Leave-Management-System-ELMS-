@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
+import { API_BASE_URL } from "../../api/config";
 
 const COLORS = ["#2563eb","#9333ea","#16a34a","#b45309","#dc2626","#0891b2","#65a30d","#c026d3"];
 const ini = (n) => (n || "?").split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 2);
 
-const API = "http://localhost:8080/api/departments";
+const API = `${API_BASE_URL}/departments`;
 
 const S = {
   page:      { background:"#f5f6fa", minHeight:"100vh", padding:"24px", fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" },

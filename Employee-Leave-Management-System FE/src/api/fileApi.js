@@ -1,4 +1,5 @@
 import API from "./axios";
+import { API_BASE_URL } from "./config";
 
 export const uploadFile = (file) => {
   const formData = new FormData();
@@ -9,4 +10,4 @@ export const uploadFile = (file) => {
 };
 
 export const getFileUrl = (fileName) =>
-  `http://localhost:8080/api/files/${fileName}`;
+  `${API_BASE_URL}/files/${fileName}`;

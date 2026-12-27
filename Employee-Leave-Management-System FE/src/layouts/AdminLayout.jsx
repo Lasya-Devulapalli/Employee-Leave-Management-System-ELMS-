@@ -35,6 +35,19 @@ const typeColor = (type) => {
   return "#2563eb";
 };
 
+// ✅ Bell shake animation injected once
+const bellStyle = `
+  @keyframes bellShake {
+    0%,100%{transform:rotate(0)}
+    15%{transform:rotate(18deg)}
+    30%{transform:rotate(-16deg)}
+    45%{transform:rotate(12deg)}
+    60%{transform:rotate(-8deg)}
+    75%{transform:rotate(4deg)}
+  }
+  .bell-shake { animation: bellShake 0.7s ease; }
+`;
+
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -42,6 +55,8 @@ export default function AdminLayout() {
   const [showBell,     setShowBell    ] = useState(false);
   const [showProfile,  setShowProfile ] = useState(false);
   const [notifications,setNotifications] = useState([]);
+  const [bellAnim,     setBellAnim    ] = useState(false);
+  const prevUnread = useRef(0);
   const bellRef    = useRef();
   const profileRef = useRef();
 
@@ -49,13 +64,23 @@ export default function AdminLayout() {
 
   const fetchNotifications = () => {
     getAdminNotifications()
-      .then(res => setNotifications(res.data))
+      .then(res => {
+        setNotifications(res.data);
+        const newUnread = res.data.filter(n => !n.read).length;
+        // ✅ Shake bell only when new unread notifications arrive
+        if (newUnread > prevUnread.current) {
+          setBellAnim(true);
+          setTimeout(() => setBellAnim(false), 700);
+        }
+        prevUnread.current = newUnread;
+      })
       .catch(err => console.error("Notifications error:", err));
   };
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
+    // ✅ 20s interval as originally planned
+    const interval = setInterval(fetchNotifications, 20000);
     return () => clearInterval(interval);
   }, []);
 
@@ -78,6 +103,7 @@ export default function AdminLayout() {
   const handleClearAll = async () => {
     await clearAdminNotifications();
     setNotifications([]);
+    prevUnread.current = 0;
   };
 
   const handleLogout = () => { logout(); navigate("/"); };
@@ -99,6 +125,9 @@ export default function AdminLayout() {
 
   return (
     <div style={S.layout}>
+      {/* ✅ Inject bell animation CSS once */}
+      <style>{bellStyle}</style>
+
       {/* ── SIDEBAR ── */}
       <div style={S.sidebar}>
         <div style={S.brand}>
@@ -140,7 +169,6 @@ export default function AdminLayout() {
 
       {/* ── MAIN ── */}
       <div style={S.main}>
-        {/* Topbar */}
         <div style={S.topbar}>
           <div style={{ display:"flex", alignItems:"center", gap:12 }}>
             <button onClick={() => setCollapsed(!collapsed)} style={{ background:"none", border:"none", cursor:"pointer", color:"#6b7280", padding:4, display:"flex", alignItems:"center" }}>
@@ -152,9 +180,11 @@ export default function AdminLayout() {
           <div style={{ display:"flex", alignItems:"center", gap:12 }}>
             <span style={{ fontSize:12, color:"#9ca3af" }}>{today}</span>
 
-            {/* Bell */}
+            {/* ✅ Bell with shake animation */}
             <div ref={bellRef} style={{ position:"relative" }}>
-              <button onClick={() => setShowBell(!showBell)} style={{ background:"none", border:"none", cursor:"pointer", color:"#6b7280", padding:6, display:"flex", alignItems:"center", position:"relative" }}>
+              <button onClick={() => setShowBell(!showBell)}
+                className={bellAnim ? "bell-shake" : ""}
+                style={{ background:"none", border:"none", cursor:"pointer", color:"#6b7280", padding:6, display:"flex", alignItems:"center", position:"relative" }}>
                 <svg style={{ width:20, height:20, stroke:"currentColor", fill:"none", strokeWidth:1.8, strokeLinecap:"round", strokeLinejoin:"round" }} viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                 {unread > 0 && (
                   <span style={{ position:"absolute", top:2, right:2, background:"#dc2626", color:"#fff", fontSize:9, fontWeight:700, width:16, height:16, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center" }}>
@@ -220,7 +250,6 @@ export default function AdminLayout() {
           </div>
         </div>
 
-        {/* Page content */}
         <div style={S.content}>
           <Outlet/>
         </div>
